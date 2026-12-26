@@ -170,6 +170,8 @@ const resultsView = document.getElementById("results-view");
 const navTestBtn = document.getElementById("nav-test-btn");
 const navResultsBtn = document.getElementById("nav-results-btn");
 const newTestBtn = document.getElementById("new-test-btn");
+const THEME_KEY = "typing_speed_test_theme";
+const themeToggleBtn = document.getElementById("theme-toggle-btn");
 
 const wpmEl = document.getElementById("wpm");
 const accuracyEl = document.getElementById("accuracy");
@@ -181,7 +183,19 @@ const bestWpmEl = document.getElementById("best-wpm");
 const avgWpmEl = document.getElementById("avg-wpm");
 const avgAccuracyEl = document.getElementById("avg-accuracy");
 const clearHistoryBtn = document.getElementById("clear-history-btn");
+const chartCanvas = document.getElementById("progress-chart");
+const chartWrapper = document.querySelector(".chart-wrapper");
+const chartEmptyEl = document.getElementById("chart-empty");
+const HEATMAP_KEY = "typing_speed_test_heatmap";
+const HEATMAP_ROWS = [
+  ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+  ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
+  ["z", "x", "c", "v", "b", "n", "m"],
+  ["Space"]
+];
+const heatmapEl = document.getElementById("keyboard-heatmap");
 
+let progressChart = null;
 let words = [];
 let wordEls = [];
 let wordInputs = [];
@@ -202,6 +216,7 @@ let correctKeystrokes = 0;
 let mistypedKeys = {};
 let testHistory = [];
 let currentPassage = "";
+let allTimeMistypedKeys = {};
 
 function loadActiveView() {
   try {
@@ -218,6 +233,27 @@ function saveActiveView(viewName) {
   } catch {
     // Ignore storage errors
   }
+}
+
+function loadTheme() {
+  try {
+    return localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
+
+function applyTheme(theme) {
+  const isLight = theme === "light";
+  document.documentElement.setAttribute("data-theme", theme);
+  themeToggleBtn.textContent = isLight ? "Dark" : "Light";
+
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    // Ignore storage errors
+  }
+  renderProgressChart();
 }
 
 function showView(viewName) {
@@ -354,8 +390,9 @@ function pauseTimer() {
 }
 
 function recordMistypedKey(expectedChar) {
-  const key = expectedChar === " " ? "Space" : expectedChar;
+  const key = expectedChar === " " ? "Space" : expectedChar.toLowerCase();
   mistypedKeys[key] = (mistypedKeys[key] || 0) + 1;
+  allTimeMistypedKeys[key] = (allTimeMistypedKeys[key] || 0) + 1;
 }
 
 function getTopMistypedKeys(limit = 5) {
@@ -390,6 +427,74 @@ function renderMistypedKeys(entries) {
   }
 }
 
+function loadHeatmap() {
+  try {
+    const raw = localStorage.getItem(HEATMAP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveHeatmap() {
+  try {
+    localStorage.setItem(HEATMAP_KEY, JSON.stringify(allTimeMistypedKeys));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function renderHeatmap() {
+  if (!heatmapEl) return;
+
+  const counts = Object.values(allTimeMistypedKeys);
+  const maxCount = counts.length > 0 ? Math.max(...counts) : 0;
+
+  heatmapEl.innerHTML = "";
+
+  for (const row of HEATMAP_ROWS) {
+    const rowEl = document.createElement("div");
+    rowEl.classList.add("heatmap-row");
+
+    for (const key of row) {
+      const count = allTimeMistypedKeys[key] || 0;
+      const keyEl = document.createElement("div");
+      keyEl.classList.add("heatmap-key");
+      if (key === "Space") keyEl.classList.add("space-key");
+
+      keyEl.title = `${key === "Space" ? "Space" : key.toUpperCase()}: ${count} miss${count === 1 ? "" : "es"}`;
+
+      if (count > 0 && maxCount > 0) {
+        const intensity = count / maxCount;
+        const alpha = 0.18 + intensity * 0.67;
+        keyEl.style.backgroundColor = `rgba(248, 113, 113, ${alpha.toFixed(2)})`;
+        keyEl.style.borderColor = "rgba(248, 113, 113, 0.9)";
+        if (intensity >= 0.45) {
+          keyEl.classList.add("hot");
+          keyEl.style.color = "#ffffff";
+        }
+      }
+
+      const labelEl = document.createElement("span");
+      labelEl.textContent = key === "Space" ? "Space" : key.toUpperCase();
+      keyEl.appendChild(labelEl);
+
+      if (count > 0) {
+        const countEl = document.createElement("span");
+        countEl.classList.add("key-count");
+        countEl.textContent = count;
+        keyEl.appendChild(countEl);
+      }
+
+      rowEl.appendChild(keyEl);
+    }
+
+    heatmapEl.appendChild(rowEl);
+  }
+}
+
 function loadHistory() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -421,6 +526,13 @@ function saveHistory() {
 
 function clearHistory() {
   testHistory = [];
+  allTimeMistypedKeys = {};
+  try {
+    localStorage.removeItem(HEATMAP_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+  renderHeatmap();
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch {
@@ -429,12 +541,107 @@ function clearHistory() {
   renderHistory();
 }
 
+function renderProgressChart() {
+  if (typeof Chart === "undefined" || !chartCanvas) return;
+
+  if (testHistory.length === 0) {
+    chartEmptyEl.style.display = "block";
+    chartWrapper.classList.add("hidden");
+    if (progressChart) {
+      progressChart.destroy();
+      progressChart = null;
+    }
+    return;
+  }
+
+  chartEmptyEl.style.display = "none";
+  chartWrapper.classList.remove("hidden");
+
+  const styles = getComputedStyle(document.documentElement);
+  const accentColor = styles.getPropertyValue("--accent").trim();
+  const textColor = styles.getPropertyValue("--text-muted").trim();
+  const gridColor = styles.getPropertyValue("--border-color").trim();
+  const accuracyColor = "#4ade80";
+
+  // Plot oldest -> newest (left -> right)
+  const ordered = [...testHistory].reverse();
+  const labels = ordered.map((item, idx) => `#${idx + 1} (${item.mode}s)`);
+  const wpmData = ordered.map((item) => item.wpm);
+  const accuracyData = ordered.map((item) => item.accuracy);
+
+  if (progressChart) {
+    progressChart.destroy();
+  }
+
+  progressChart = new Chart(chartCanvas, {
+    type: "line",
+    data: {
+      labels,
+      datasets: [
+        {
+          label: "WPM",
+          data: wpmData,
+          borderColor: accentColor,
+          backgroundColor: accentColor,
+          tension: 0.3,
+          yAxisID: "yWpm",
+          pointRadius: 4
+        },
+        {
+          label: "Accuracy (%)",
+          data: accuracyData,
+          borderColor: accuracyColor,
+          backgroundColor: accuracyColor,
+          borderDash: [5, 5],
+          tension: 0.3,
+          yAxisID: "yAcc",
+          pointRadius: 3
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: {
+          labels: { color: textColor }
+        }
+      },
+      scales: {
+        x: {
+          ticks: { color: textColor },
+          grid: { color: gridColor }
+        },
+        yWpm: {
+          type: "linear",
+          position: "left",
+          beginAtZero: true,
+          title: { display: true, text: "WPM", color: accentColor },
+          ticks: { color: textColor },
+          grid: { color: gridColor }
+        },
+        yAcc: {
+          type: "linear",
+          position: "right",
+          min: 0,
+          max: 100,
+          title: { display: true, text: "Accuracy %", color: accuracyColor },
+          ticks: { color: textColor },
+          grid: { drawOnChartArea: false }
+        }
+      }
+    }
+  });
+}
+
 function renderHistory() {
   if (testHistory.length === 0) {
     bestWpmEl.textContent = "0";
     avgWpmEl.textContent = "0";
     avgAccuracyEl.textContent = "0%";
     historyListEl.innerHTML = '<li class="history-empty">No tests completed yet.</li>';
+    renderProgressChart();
     return;
   }
 
@@ -462,6 +669,7 @@ function renderHistory() {
     `;
     historyListEl.appendChild(li);
   }
+  renderProgressChart();
 }
 
 function calculateResults() {
@@ -520,6 +728,8 @@ function calculateResults() {
 
   testHistory.unshift(entry);
   saveHistory();
+  saveHeatmap();
+  renderHeatmap();
   renderHistory();
 }
 
@@ -755,6 +965,10 @@ newTestBtn.addEventListener("click", () => {
   showView("test");
   resetTest();
 });
+themeToggleBtn.addEventListener("click", () => {
+  const currentTheme = document.documentElement.getAttribute("data-theme") || "dark";
+  applyTheme(currentTheme === "light" ? "dark" : "light");
+});
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Tab" || event.key === "Escape") {
@@ -767,8 +981,11 @@ document.addEventListener("keydown", (event) => {
 // Initialize on page load
 testHistory = loadHistory();
 renderHistory();
+allTimeMistypedKeys = loadHeatmap();
+renderHeatmap();
 
 currentPassage = getRandomPassage();
 renderPassage(currentPassage);
 
 showView(loadActiveView());
+applyTheme(loadTheme());

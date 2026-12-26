@@ -12,6 +12,19 @@
   --radius: 8px;
 }
 
+[data-theme="light"] {
+  --bg-primary: #f1f5f9;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-muted: #64748b;
+  --accent: #0891b2;
+  --correct: #0f172a;
+  --incorrect: #dc2626;
+  --extra: rgba(220, 38, 38, 0.55);
+  --border-color: #cbd5e1;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -77,6 +90,17 @@ body {
   border-color: var(--accent);
   color: var(--bg-primary);
   font-weight: 600;
+}
+
+.theme-btn {
+  position: fixed;
+  top: 1.25rem;
+  right: 1.25rem;
+  min-width: auto;
+  padding: 0.4rem 0.9rem;
+  margin-left: 0;
+  background-color: var(--bg-surface);
+  z-index: 10;
 }
 
 .container {
@@ -429,6 +453,63 @@ body {
   color: var(--accent);
 }
 
+/* Progress Chart */
+.chart-wrapper {
+  position: relative;
+  height: 260px;
+  width: 100%;
+}
+
+.chart-wrapper.hidden {
+  display: none;
+}
+
+/* Keyboard Heatmap */
+.keyboard-heatmap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.heatmap-row {
+  display: flex;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.heatmap-key {
+  min-width: 2.3rem;
+  height: 2.5rem;
+  padding: 0 0.4rem;
+  background-color: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 0.85rem;
+  color: var(--text-primary);
+  position: relative;
+}
+
+.heatmap-key.space-key {
+  width: min(260px, 60%);
+}
+
+.heatmap-key .key-count {
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+.heatmap-key.hot .key-count {
+  color: #ffffff;
+}
+
 /* Responsive adjustments */
 @media (max-width: 600px) {
   .controls {
@@ -439,5 +520,23 @@ body {
   .passage {
     font-size: 1.05rem;
     height: calc(1.05rem * 1.8 * 3);
+  }
+
+  .theme-btn {
+    top: 0.75rem;
+    right: 0.75rem;
+    padding: 0.3rem 0.7rem;
+    font-size: 0.8rem;
+  }
+
+  .heatmap-row {
+    gap: 0.25rem;
+  }
+
+  .heatmap-key {
+    min-width: 1.7rem;
+    height: 2.2rem;
+    font-size: 0.75rem;
+    padding: 0 0.2rem;
   }
 }
